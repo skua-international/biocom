@@ -21,6 +21,9 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `SERVER_ID` | Discord guild ID | Required |
 | `BIOCOM_CONFIG` | File that says which roles may do what, see `config/biocom.toml` | `biocom.toml` |
 | `UPLOAD_BASE` | Folder for uploads | `/app/uploads` |
+| `MAGPIE_REGISTRY` | Address of magpie's registry service. Without it, uploads are only kept and posted | None |
+| `MAGPIE_IDENTITY` | Address of magpie's identity service | None |
+| `MAGPIE_TOKEN_FILE` | The pod's token for magpie, see "Programs" in magpie's README | None |
 
 ## Commands
 
@@ -28,8 +31,8 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 |---------|-------------|---------------|
 | `/ping` | Check bot status | None |
 | `/intercept` | Post message to channel | Zeus |
-| `/upload_mission` | Upload mission file | Zeus |
-| `/upload_preset` | Upload preset file | Zeus |
+| `/upload_mission` | Upload a mission. Arma servers load it on their next start | Zeus |
+| `/upload_preset` | Upload a preset. From Server Admin it also becomes a mod list in magpie | Zeus |
 | `/containers` | List servers and services | Server Admin |
 | `/logs` | Read a log, optionally filtered | Server Admin |
 | `/is_the_box_up` | Is the box up? | None |

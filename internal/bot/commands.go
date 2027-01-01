@@ -221,10 +221,12 @@ type uploadParams struct {
 	directory string // save directory path
 	noun      string // e.g. "MISSION", "PRESET"
 	logLabel  string // e.g. "Mission upload"
+	// Hands the saved file to magpie, and says what came of it. nil if magpie is not set up.
+	deliver func(ctx context.Context, i *discordgo.InteractionCreate, name string, content []byte) string
 }
 
 // handleUpload is the shared implementation for file upload commands.
-func (b *Bot) handleUpload(_ context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, p uploadParams) {
+func (b *Bot) handleUpload(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, p uploadParams) {
 	deferEphemeral(s, i)
 
 	if !hasAnyRoleID(i.Member, b.cfg.Roles().Zeus) {
@@ -271,45 +273,78 @@ func (b *Bot) handleUpload(_ context.Context, s *discordgo.Session, i *discordgo
 		return
 	}
 
-	file, err := os.Open(savePath)
+	content, err := os.ReadFile(savePath)
 	if err != nil {
 		b.logger.Error("Failed to open saved file", "error", err)
 		followupEphemeral(s, i, MsgFileAccessFailure)
 		return
 	}
-	defer file.Close()
+
+	result := ""
+	if p.deliver != nil {
+		result = "\n" + p.deliver(ctx, i, safeName, content)
+	}
 
 	_, err = s.ChannelMessageSendComplex(i.ChannelID, &discordgo.MessageSend{
-		Content: fmt.Sprintf("BIOCOM: %s INGESTED.", p.noun),
-		Files:   []*discordgo.File{{Name: safeName, Reader: file}},
+		Content: fmt.Sprintf("BIOCOM: %s INGESTED.%s", p.noun, result),
+		Files:   []*discordgo.File{{Name: safeName, Reader: bytes.NewReader(content)}},
 	})
 	if err != nil {
 		b.logger.Error("Failed to broadcast file", "error", err)
-		followupEphemeral(s, i, MsgBroadcastFailure)
+		followupEphemeral(s, i, MsgBroadcastFailure+result)
 		return
 	}
 
-	followupEphemeral(s, i, fmt.Sprintf("BIOCOM: %s `%s` STORED AND BROADCAST.", p.noun, safeName))
+	followupEphemeral(s, i, fmt.Sprintf("BIOCOM: %s `%s` STORED AND BROADCAST.%s", p.noun, safeName, result))
 }
 
 // handleUploadMission handles the /upload_mission command.
 func (b *Bot) handleUploadMission(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	b.handleUpload(ctx, s, i, uploadParams{
+	p := uploadParams{
 		extension: ".pbo",
 		directory: b.cfg.MissionsDir,
 		noun:      "MISSION",
 		logLabel:  "Mission upload",
-	})
+	}
+	if b.magpie != nil {
+		p.deliver = b.deliverMission
+	}
+	b.handleUpload(ctx, s, i, p)
+}
+
+func (b *Bot) deliverMission(ctx context.Context, i *discordgo.InteractionCreate, name string, content []byte) string {
+	replaced, err := b.magpie.UploadMission(ctx, name, i.Member.User.Username, content)
+	switch {
+	case err != nil:
+		b.logger.Error("Failed to hand the mission to magpie", "filename", name, "error", err)
+		return MsgMissionNotDelivered
+	case replaced:
+		return MsgMissionReplaced
+	}
+	return MsgMissionDelivered
 }
 
 // handleUploadPreset handles the /upload_preset command.
 func (b *Bot) handleUploadPreset(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	b.handleUpload(ctx, s, i, uploadParams{
+	p := uploadParams{
 		extension: ".html",
 		directory: b.cfg.PresetsDir,
 		noun:      "PRESET",
 		logLabel:  "Preset upload",
-	})
+	}
+	// Others can still share a preset in the chat. Adding mods to the servers is for fewer people.
+	if b.magpie != nil && hasAnyRoleID(i.Member, b.cfg.Roles().Mods) {
+		p.deliver = b.deliverPreset
+	}
+	b.handleUpload(ctx, s, i, p)
+}
+
+func (b *Bot) deliverPreset(ctx context.Context, i *discordgo.InteractionCreate, name string, content []byte) string {
+	if err := b.magpie.AddPreset(ctx, strings.TrimSuffix(name, filepath.Ext(name)), i.Member.User.Username, string(content)); err != nil {
+		b.logger.Error("Failed to hand the preset to magpie", "filename", name, "error", err)
+		return MsgPresetNotDelivered
+	}
+	return MsgPresetDelivered
 }
 
 // handleContainers handles the /containers command.
