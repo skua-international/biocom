@@ -10,6 +10,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/skua/biocom/internal/cluster"
 	"github.com/skua/biocom/internal/config"
+	"github.com/skua/biocom/internal/magpie"
 )
 
 // Bot represents the Discord bot instance.
@@ -17,6 +18,7 @@ type Bot struct {
 	session *discordgo.Session
 	cfg     *config.Config
 	cluster *cluster.Client
+	magpie  *magpie.Client // nil if not set up
 	logger  *slog.Logger
 
 	ctx    context.Context
@@ -27,7 +29,7 @@ type Bot struct {
 }
 
 // New creates a new Bot instance.
-func New(cfg *config.Config, k8s *cluster.Client, logger *slog.Logger) (*Bot, error) {
+func New(cfg *config.Config, k8s *cluster.Client, arma *magpie.Client, logger *slog.Logger) (*Bot, error) {
 	session, err := discordgo.New("Bot " + cfg.DiscordToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Discord session: %w", err)
@@ -39,6 +41,7 @@ func New(cfg *config.Config, k8s *cluster.Client, logger *slog.Logger) (*Bot, er
 		session: session,
 		cfg:     cfg,
 		cluster: k8s,
+		magpie:  arma,
 		logger:  logger,
 	}
 
@@ -135,7 +138,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	case discordgo.InteractionApplicationCommand:
 		data := i.ApplicationCommandData()
 
-		ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(b.ctx, 3*time.Minute) // a mission can be large
 		defer cancel()
 
 		handlers := map[string]func(context.Context, *discordgo.Session, *discordgo.InteractionCreate){

@@ -10,3 +10,7 @@ admin = ["833118102018588687"]
 # Role IDs allowed for zeus commands (intercept, upload_mission, upload_preset)
 # Server Admin, Zeus
 zeus = ["833118102018588687", "833118102018588686"]
+
+# Role IDs whose /upload_preset also becomes a mod list in magpie, which downloads its mods
+# Server Admin
+mods = ["833118102018588687"]

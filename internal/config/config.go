@@ -16,6 +16,7 @@ import (
 type RolesConfig struct {
 	Admin []string `toml:"admin"` // containers, logs
 	Zeus  []string `toml:"zeus"`  // intercept, upload_mission, upload_preset
+	Mods  []string `toml:"mods"`  // whose upload_preset also adds the mods to magpie
 }
 
 // FileConfig represents the full TOML config file.
