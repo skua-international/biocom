@@ -8,5 +8,5 @@ const (
 	MsgDownloadFailure   = "BIOCOM: DOWNLOAD FAILURE."
 	MsgFileAccessFailure = "BIOCOM: FILE ACCESS FAILURE."
 	MsgBroadcastFailure  = "BIOCOM: BROADCAST FAILURE."
-	MsgDockerNoRuntime   = "BIOCOM: DOCKER ACCESS FAILURE.\nNo container runtime connected."
+	MsgClusterFailure    = "BIOCOM: CLUSTER ACCESS FAILURE."
 )

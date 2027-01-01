@@ -3,6 +3,7 @@ package bot
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/skua/biocom/internal/cluster"
 )
 
 var safeFilenameRegex = regexp.MustCompile(`[^A-Za-z0-9 ._-]`)
@@ -74,16 +76,16 @@ func (b *Bot) getCommandDefinitions() []*discordgo.ApplicationCommand {
 		},
 		{
 			Name:        "containers",
-			Description: "List running Docker containers on the BIOCOM stack",
+			Description: "List game servers and services, and how they are doing",
 		},
 		{
 			Name:        "logs",
-			Description: "Pull container logs",
+			Description: "Pull the log of a server or service",
 			Options: []*discordgo.ApplicationCommandOption{
 				{
 					Type:         discordgo.ApplicationCommandOptionString,
 					Name:         "container",
-					Description:  "Container name",
+					Description:  "Server or service",
 					Required:     true,
 					Autocomplete: true,
 				},
@@ -324,35 +326,57 @@ func (b *Bot) handleContainers(ctx context.Context, s *discordgo.Session, i *dis
 
 	deferEphemeral(s, i)
 
-	if b.dockerClient == nil {
-		followupEphemeral(s, i, MsgDockerNoRuntime)
-		return
-	}
-
-	containers, err := b.dockerClient.ListRunning(ctx)
+	containers, err := b.cluster.List(ctx)
 	if err != nil {
 		b.logger.Error("Failed to list containers", "error", err)
-		followupEphemeral(s, i, fmt.Sprintf("BIOCOM: DOCKER ACCESS FAILURE.\n%s", err))
+		followupEphemeral(s, i, MsgClusterFailure)
 		return
 	}
+	followupEphemeral(s, i, "BIOCOM: ACTIVE CONTAINERS\n"+formatContainers(containers))
+}
 
-	if len(containers) == 0 {
-		followupEphemeral(s, i, "BIOCOM: NO ACTIVE CONTAINERS DETECTED.")
-		return
+// formatContainers shows each game server, and the services by namespace, naming those that are not well.
+func formatContainers(all []cluster.Container) string {
+	var servers, services []string
+	type count struct {
+		ready, all int
+		bad        []string
 	}
-
-	var lines []string
-	for _, c := range containers {
-		lines = append(lines, fmt.Sprintf("• `%s` — `%s` — `%s`", c.Name, c.Image, c.Status))
+	counts := map[string]*count{}
+	var order []string
+	for _, c := range all {
+		if c.Server {
+			servers = append(servers, fmt.Sprintf("• `%s` — `%s` — `%s`", c.Name, c.Image, c.Status))
+			continue
+		}
+		ns, short, _ := strings.Cut(c.Name, "/")
+		if counts[ns] == nil {
+			counts[ns] = &count{}
+			order = append(order, ns)
+		}
+		counts[ns].all++
+		if c.Ready {
+			counts[ns].ready++
+		} else {
+			counts[ns].bad = append(counts[ns].bad, fmt.Sprintf("`%s` `%s`", short, c.Status))
+		}
 	}
-
-	output := strings.Join(lines, "\n")
-
-	if len(output) > 1900 {
-		output = output[:1900] + "\n…truncated"
+	for _, ns := range order {
+		n := counts[ns]
+		line := fmt.Sprintf("• `%s` — %d/%d up", ns, n.ready, n.all)
+		if len(n.bad) > 0 {
+			line += " — " + strings.Join(n.bad, ", ")
+		}
+		services = append(services, line)
 	}
-
-	followupEphemeral(s, i, fmt.Sprintf("BIOCOM: ACTIVE CONTAINERS\n%s", output))
+	if len(servers) == 0 {
+		servers = []string{"No game servers are running."}
+	}
+	out := strings.Join(servers, "\n") + "\n\nSERVICES\n" + strings.Join(services, "\n")
+	if r := []rune(out); len(r) > 1900 {
+		out = string(r[:1900]) + "\n…truncated"
+	}
+	return out
 }
 
 // downloadFile downloads a file from a URL to the specified path.
@@ -385,7 +409,12 @@ func downloadFile(url, path string) error {
 func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	data := i.ApplicationCommandData()
 
-	if data.Name != "logs" {
+	// Names are only for those who may read the logs.
+	if data.Name != "logs" || !hasAnyRoleID(i.Member, b.cfg.Roles().Admin) {
+		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+			Type: discordgo.InteractionApplicationCommandAutocompleteResult,
+			Data: &discordgo.InteractionResponseData{},
+		})
 		return
 	}
 
@@ -400,7 +429,7 @@ func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionC
 	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
 	defer cancel()
 
-	containers, err := b.dockerClient.ListRunning(ctx)
+	containers, err := b.cluster.List(ctx)
 	if err != nil {
 		b.logger.Error("Autocomplete: failed to list containers", "error", err)
 		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
@@ -411,7 +440,12 @@ func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionC
 	}
 
 	var choices []*discordgo.ApplicationCommandOptionChoice
+	seen := map[string]bool{}
 	for _, c := range containers {
+		if seen[c.Name] {
+			continue
+		}
+		seen[c.Name] = true
 		if typed == "" || strings.Contains(strings.ToLower(c.Name), typed) {
 			choices = append(choices, &discordgo.ApplicationCommandOptionChoice{
 				Name:  c.Name,
@@ -440,11 +474,6 @@ func (b *Bot) handleLogs(ctx context.Context, s *discordgo.Session, i *discordgo
 
 	deferEphemeral(s, i)
 
-	if b.dockerClient == nil {
-		followupEphemeral(s, i, MsgDockerNoRuntime)
-		return
-	}
-
 	data := i.ApplicationCommandData()
 
 	var containerName, filter string
@@ -462,65 +491,45 @@ func (b *Bot) handleLogs(ctx context.Context, s *discordgo.Session, i *discordgo
 		return
 	}
 
-	tail := 100
+	var match *regexp.Regexp
 	if filter != "" {
-		tail = 0
-	}
-
-	logs, err := b.dockerClient.ContainerLogs(ctx, containerName, tail)
-	if err != nil {
-		b.logger.Error("Failed to fetch container logs", "container", containerName, "error", err)
-		followupEphemeral(s, i, fmt.Sprintf("BIOCOM: LOG RETRIEVAL FAILURE.\n%s", err))
-		return
-	}
-
-	if filter != "" {
-		re, err := regexp.Compile(filter)
-		if err != nil {
+		var err error
+		if match, err = regexp.Compile(filter); err != nil {
 			followupEphemeral(s, i, fmt.Sprintf("BIOCOM: INVALID REGEX.\n`%s`", err))
 			return
 		}
-
-		lines := strings.Split(logs, "\n")
-		var matched []string
-		for _, line := range lines {
-			if re.MatchString(line) {
-				matched = append(matched, line)
-			}
-		}
-
-		if len(matched) == 0 {
-			followupEphemeral(s, i, fmt.Sprintf("BIOCOM: NO MATCHES for `%s` in `%s`.", filter, containerName))
-			return
-		}
-
-		logs = strings.Join(matched, "\n")
 	}
 
-	output := fmt.Sprintf("BIOCOM: LOGS `%s`", containerName)
+	logs, err := b.cluster.Logs(ctx, containerName, match)
+	switch {
+	case errors.Is(err, cluster.ErrNotFound):
+		followupEphemeral(s, i, fmt.Sprintf("BIOCOM: `%s` IS NOT RUNNING.", containerName))
+		return
+	case err != nil:
+		b.logger.Error("Failed to fetch container logs", "container", containerName, "error", err)
+		followupEphemeral(s, i, "BIOCOM: LOG RETRIEVAL FAILURE.")
+		return
+	case logs == "" && filter != "":
+		followupEphemeral(s, i, fmt.Sprintf("BIOCOM: NO MATCHES for `%s` in `%s`.", filter, containerName))
+		return
+	case logs == "":
+		followupEphemeral(s, i, fmt.Sprintf("BIOCOM: THE LOG OF `%s` IS EMPTY.", containerName))
+		return
+	}
+
+	followupEphemeral(s, i, formatLogs(containerName, filter, logs))
+}
+
+// formatLogs keeps the end of the log, as much as a Discord message has room for.
+func formatLogs(name, filter, logs string) string {
+	head := fmt.Sprintf("BIOCOM: LOGS `%s`", name)
 	if filter != "" {
-		output += fmt.Sprintf(" (filter: `%s`)", filter)
+		head += fmt.Sprintf(" (filter: `%s`)", filter)
 	}
-	output += fmt.Sprintf("\n```\n%s\n```", logs)
-
-	if len(output) > 1900 {
-		codeEnd := "\n```"
-		maxContent := 1900 - len(output[:strings.Index(output, "```\n")+4]) - len(codeEnd) - 15
-		if maxContent < 100 {
-			maxContent = 100
-		}
-		if len(logs) > maxContent {
-			logs = "…truncated\n" + logs[len(logs)-maxContent:]
-		}
-		output = fmt.Sprintf("BIOCOM: LOGS `%s`", containerName)
-		if filter != "" {
-			output += fmt.Sprintf(" (filter: `%s`)", filter)
-		}
-		output += fmt.Sprintf("\n```\n%s\n```", logs)
-		if len(output) > 1900 {
-			output = output[:1900] + "\n```"
-		}
+	logs = strings.ReplaceAll(logs, "```", "'''") // would end the block
+	body, room := []rune(logs), max(100, 1880-len([]rune(head)))
+	if len(body) > room {
+		logs = "…truncated\n" + string(body[len(body)-room:])
 	}
-
-	followupEphemeral(s, i, output)
+	return head + "\n```\n" + logs + "\n```"
 }
