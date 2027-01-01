@@ -1,0 +1,168 @@
+package bot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+	"github.com/skua/biocom/internal/elephant"
+)
+
+// Buttons carry what they do: server:<action>:<name>.
+const serverButton = "server:"
+
+func serverCommand() *discordgo.ApplicationCommand {
+	sub := func(name, description string) *discordgo.ApplicationCommandOption {
+		return &discordgo.ApplicationCommandOption{
+			Type: discordgo.ApplicationCommandOptionSubCommand, Name: name, Description: description,
+			Options: []*discordgo.ApplicationCommandOption{{
+				Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Game server", Required: true, Autocomplete: true,
+			}},
+		}
+	}
+	return &discordgo.ApplicationCommand{
+		Name:        "server",
+		Description: "Start, stop or restart a game server you manage",
+		Options: []*discordgo.ApplicationCommandOption{
+			sub("start", "Start a game server"),
+			sub("stop", "Stop a game server"),
+			sub("restart", "Restart a game server"),
+		},
+	}
+}
+
+// handleServer handles /server. Starting happens right away; the rest throws people out, so it asks first.
+func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if b.elephant == nil || i.GuildID != b.cfg.GuildID || i.Member == nil {
+		respondEphemeral(s, i, "BIOCOM: COMMAND UNAVAILABLE.")
+		return
+	}
+	deferEphemeral(s, i)
+	sub := i.ApplicationCommandData().Options[0]
+	action, name := sub.Name, sub.Options[0].StringValue()
+	if action == "start" {
+		followupEphemeral(s, i, b.runServer(ctx, i.Member.User, action, name))
+		return
+	}
+	servers, err := b.elephant.Servers(ctx, i.Member.User.ID)
+	if err != nil {
+		followupEphemeral(s, i, b.serverFailure(action, name, err))
+		return
+	}
+	content, ok := confirmServer(servers, action, name)
+	edit := &discordgo.WebhookEdit{Content: &content}
+	if ok {
+		edit.Components = &[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: strings.ToUpper(action[:1]) + action[1:], Style: discordgo.DangerButton, CustomID: serverButton + action + ":" + name},
+			discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: serverButton + "cancel:"},
+		}}}
+	}
+	if _, err := s.InteractionResponseEdit(i.Interaction, edit); err != nil {
+		b.logger.Error("Failed to ask for confirmation", "error", err)
+	}
+}
+
+// confirmServer is the question before stopping or restarting; ok is false if there is nothing to ask.
+func confirmServer(servers []elephant.Server, action, name string) (content string, ok bool) {
+	for _, v := range servers {
+		if v.Name != name {
+			continue
+		}
+		if !v.Running {
+			return fmt.Sprintf("BIOCOM: `%s` IS STOPPED ALREADY.", name), false
+		}
+		on := "PEOPLE ONLINE: UNKNOWN."
+		if v.Players != nil {
+			on = fmt.Sprintf("PEOPLE ONLINE: %d.", v.Players.Online)
+		}
+		return fmt.Sprintf("BIOCOM: %s `%s`? %s THEY WILL BE DISCONNECTED.", strings.ToUpper(action), name, on), true
+	}
+	return fmt.Sprintf("BIOCOM: NO SERVER `%s` THAT YOU MANAGE.", clip(name)), false
+}
+
+// handleServerButton does what was asked, or not. The website checks the person's roles again.
+func (b *Bot) handleServerButton(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	action, name, _ := strings.Cut(strings.TrimPrefix(i.MessageComponentData().CustomID, serverButton), ":")
+	update := func(content string) *discordgo.InteractionResponse {
+		return &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage,
+			Data: &discordgo.InteractionResponseData{Content: content, Components: []discordgo.MessageComponent{}}}
+	}
+	if b.elephant == nil || i.Member == nil || action == "cancel" {
+		s.InteractionRespond(i.Interaction, update("BIOCOM: CANCELLED."))
+		return
+	}
+	// Takes the buttons away too, so that nobody presses twice.
+	if err := s.InteractionRespond(i.Interaction, update("BIOCOM: WORKING…")); err != nil {
+		b.logger.Error("Failed to answer a button", "error", err)
+		return
+	}
+	followupEphemeral(s, i, b.runServer(ctx, i.Member.User, action, name))
+}
+
+func (b *Bot) runServer(ctx context.Context, user *discordgo.User, action, name string) string {
+	err := b.elephant.Do(ctx, user.ID, action, name)
+	if err != nil {
+		return b.serverFailure(action, name, err)
+	}
+	b.logger.Info("Server command", "action", action, "server", name, "user", user.Username)
+	return fmt.Sprintf("BIOCOM: `%s` %s", clip(name), map[string]string{
+		"start":   "IS STARTING. IT CAN TAKE A FEW MINUTES.",
+		"stop":    "IS SHUTTING DOWN. IT SAVES FIRST.",
+		"restart": "RESTARTS WITHIN A MINUTE. IT SAVES FIRST.",
+	}[action])
+}
+
+func (b *Bot) serverFailure(action, name string, err error) string {
+	var no *elephant.Refused
+	if errors.As(err, &no) {
+		return fmt.Sprintf("BIOCOM: `%s` REFUSED. %s.", clip(name), strings.ToUpper(strings.TrimSuffix(no.Reason, ".")))
+	}
+	b.logger.Error("Server command failed", "action", action, "server", name, "error", err)
+	return MsgElephantFailure
+}
+
+// clip keeps what people type from breaking out of the code marks or filling the message.
+func clip(name string) string {
+	name = strings.ReplaceAll(name, "`", "")
+	if r := []rune(name); len(r) > 60 {
+		name = string(r[:60]) + "…"
+	}
+	return name
+}
+
+// serverChoices offers what makes sense: stopped servers to start, running ones to stop.
+func serverChoices(servers []elephant.Server, action, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	out := []*discordgo.ApplicationCommandOptionChoice{}
+	for _, v := range servers {
+		if v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
+			continue
+		}
+		label := v.Name
+		if v.Players != nil {
+			label = fmt.Sprintf("%s (%d online)", v.Name, v.Players.Online)
+		}
+		out = append(out, &discordgo.ApplicationCommandOptionChoice{Name: label, Value: v.Name})
+	}
+	return out
+}
+
+func (b *Bot) autocompleteServer(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	choices := []*discordgo.ApplicationCommandOptionChoice{}
+	if sub := i.ApplicationCommandData().Options; b.elephant != nil && i.Member != nil && len(sub) == 1 && len(sub[0].Options) == 1 {
+		ctx, cancel := context.WithTimeout(b.ctx, 2800*time.Millisecond) // Discord waits three seconds
+		defer cancel()
+		servers, err := b.elephant.Servers(ctx, i.Member.User.ID)
+		var no *elephant.Refused
+		if err != nil && !errors.As(err, &no) {
+			b.logger.Warn("Autocomplete: failed to list servers", "error", err)
+		}
+		choices = serverChoices(servers, sub[0].Name, sub[0].Options[0].StringValue())
+	}
+	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
+		Data: &discordgo.InteractionResponseData{Choices: choices},
+	})
+}

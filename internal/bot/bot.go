@@ -4,22 +4,25 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/skua/biocom/internal/cluster"
 	"github.com/skua/biocom/internal/config"
+	"github.com/skua/biocom/internal/elephant"
 	"github.com/skua/biocom/internal/magpie"
 )
 
 // Bot represents the Discord bot instance.
 type Bot struct {
-	session *discordgo.Session
-	cfg     *config.Config
-	cluster *cluster.Client
-	magpie  *magpie.Client // nil if not set up
-	logger  *slog.Logger
+	session  *discordgo.Session
+	cfg      *config.Config
+	cluster  *cluster.Client
+	magpie   *magpie.Client   // nil if not set up
+	elephant *elephant.Client // nil if not set up
+	logger   *slog.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -29,7 +32,7 @@ type Bot struct {
 }
 
 // New creates a new Bot instance.
-func New(cfg *config.Config, k8s *cluster.Client, arma *magpie.Client, logger *slog.Logger) (*Bot, error) {
+func New(cfg *config.Config, k8s *cluster.Client, arma *magpie.Client, servers *elephant.Client, logger *slog.Logger) (*Bot, error) {
 	session, err := discordgo.New("Bot " + cfg.DiscordToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Discord session: %w", err)
@@ -38,11 +41,12 @@ func New(cfg *config.Config, k8s *cluster.Client, arma *magpie.Client, logger *s
 	session.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages
 
 	bot := &Bot{
-		session: session,
-		cfg:     cfg,
-		cluster: k8s,
-		magpie:  arma,
-		logger:  logger,
+		session:  session,
+		cfg:      cfg,
+		cluster:  k8s,
+		magpie:   arma,
+		elephant: servers,
+		logger:   logger,
 	}
 
 	return bot, nil
@@ -149,12 +153,20 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			"upload_preset":  b.handleUploadPreset,
 			"containers":     b.handleContainers,
 			"logs":           b.handleLogs,
+			"server":         b.handleServer,
 		}
 
 		if handler, ok := handlers[data.Name]; ok {
 			handler(ctx, s, i)
 		} else {
 			b.logger.Warn("Unknown command", "name", data.Name)
+		}
+
+	case discordgo.InteractionMessageComponent:
+		if strings.HasPrefix(i.MessageComponentData().CustomID, serverButton) {
+			ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
+			defer cancel()
+			b.handleServerButton(ctx, s, i)
 		}
 
 	case discordgo.InteractionApplicationCommandAutocomplete:

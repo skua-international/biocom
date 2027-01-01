@@ -78,6 +78,7 @@ func (b *Bot) getCommandDefinitions() []*discordgo.ApplicationCommand {
 			Name:        "containers",
 			Description: "List game servers and services, and how they are doing",
 		},
+		serverCommand(),
 		{
 			Name:        "logs",
 			Description: "Pull the log of a server or service",
@@ -443,6 +444,10 @@ func downloadFile(url, path string) error {
 // handleAutocomplete responds to autocomplete interactions.
 func (b *Bot) handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	data := i.ApplicationCommandData()
+	if data.Name == "server" {
+		b.autocompleteServer(s, i)
+		return
+	}
 
 	// Names are only for those who may read the logs.
 	if data.Name != "logs" || !hasAnyRoleID(i.Member, b.cfg.Roles().Admin) {
