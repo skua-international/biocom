@@ -8,9 +8,8 @@ import (
 	"syscall"
 
 	"github.com/skua/biocom/internal/bot"
+	"github.com/skua/biocom/internal/cluster"
 	"github.com/skua/biocom/internal/config"
-	"github.com/skua/biocom/internal/docker"
-	"github.com/skua/biocom/internal/store"
 )
 
 func main() {
@@ -30,16 +29,14 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Initialize Docker client
-	dockerClient, err := docker.New(ctx)
+	k8s, err := cluster.New()
 	if err != nil {
-		logger.Warn("Failed to connect to container runtime", "error", err)
-	} else {
-		logger.Info("Connected to container runtime", "runtime", dockerClient.Runtime())
+		logger.Error("Cannot read the cluster", "error", err)
+		os.Exit(1)
 	}
 
 	// Create and start bot
-	b, err := bot.New(cfg, dockerClient, logger)
+	b, err := bot.New(cfg, k8s, logger)
 	if err != nil {
 		logger.Error("Failed to create bot", "error", err)
 		os.Exit(1)
@@ -59,21 +56,6 @@ func main() {
 		}
 	}()
 
-	// Open SQLite store and start alert poller
-	dbPath := os.Getenv("BIOCOM_DB")
-	if dbPath == "" {
-		dbPath = "/app/data/biocom.db"
-	}
-
-	st, err := store.Open(dbPath)
-	if err != nil {
-		logger.Error("Failed to open alert database", "error", err)
-		os.Exit(1)
-	}
-	defer st.Close()
-
-	go pollAlerts(ctx, st, b.Session(), cfg, logger.With("component", "poller"))
-
 	// Wait for shutdown signal
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -83,12 +65,6 @@ func main() {
 
 	if err := b.Stop(); err != nil {
 		logger.Error("Error during shutdown", "error", err)
-	}
-
-	if dockerClient != nil {
-		if err := dockerClient.Close(); err != nil {
-			logger.Error("Error closing Docker client", "error", err)
-		}
 	}
 
 	logger.Info("BIOCOM shutdown complete")

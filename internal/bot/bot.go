@@ -8,16 +8,16 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/skua/biocom/internal/cluster"
 	"github.com/skua/biocom/internal/config"
-	"github.com/skua/biocom/internal/docker"
 )
 
 // Bot represents the Discord bot instance.
 type Bot struct {
-	session      *discordgo.Session
-	cfg          *config.Config
-	dockerClient *docker.Client
-	logger       *slog.Logger
+	session *discordgo.Session
+	cfg     *config.Config
+	cluster *cluster.Client
+	logger  *slog.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -27,7 +27,7 @@ type Bot struct {
 }
 
 // New creates a new Bot instance.
-func New(cfg *config.Config, dockerClient *docker.Client, logger *slog.Logger) (*Bot, error) {
+func New(cfg *config.Config, k8s *cluster.Client, logger *slog.Logger) (*Bot, error) {
 	session, err := discordgo.New("Bot " + cfg.DiscordToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Discord session: %w", err)
@@ -36,10 +36,10 @@ func New(cfg *config.Config, dockerClient *docker.Client, logger *slog.Logger) (
 	session.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages
 
 	bot := &Bot{
-		session:      session,
-		cfg:          cfg,
-		dockerClient: dockerClient,
-		logger:       logger,
+		session: session,
+		cfg:     cfg,
+		cluster: k8s,
+		logger:  logger,
 	}
 
 	return bot, nil
@@ -84,13 +84,7 @@ func (b *Bot) Stop() error {
 
 // onReady handles the ready event from Discord.
 func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
-	runtime := "unknown"
-	if b.dockerClient != nil {
-		runtime = b.dockerClient.Runtime()
-	}
-
 	b.logger.Info("BIOCOM attached",
-		"runtime", runtime,
 		"user", r.User.Username,
 		"userID", r.User.ID,
 	)
