@@ -68,7 +68,7 @@ func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discord
 // confirmServer is the question before stopping or restarting; ok is false if there is nothing to ask.
 func confirmServer(servers []elephant.Server, action, name string) (content string, ok bool) {
 	for _, v := range servers {
-		if v.Name != name || !v.CanManage {
+		if v.Name != name {
 			continue
 		}
 		if !v.Running {
@@ -80,7 +80,7 @@ func confirmServer(servers []elephant.Server, action, name string) (content stri
 		}
 		return fmt.Sprintf("BIOCOM: %s `%s`? %s THEY WILL BE DISCONNECTED.", strings.ToUpper(action), name, on), true
 	}
-	return fmt.Sprintf("BIOCOM: NO SERVER `%s` THAT YOU MANAGE.", clip(name)), false
+	return fmt.Sprintf("BIOCOM: NO SERVER `%s` THAT YOU MAY START OR STOP.", clip(name)), false
 }
 
 // handleServerButton does what was asked, or not. The website checks the person's roles again.
@@ -137,7 +137,7 @@ func clip(name string) string {
 func serverChoices(servers []elephant.Server, action, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	out := []*discordgo.ApplicationCommandOptionChoice{}
 	for _, v := range servers {
-		if v.Running == (action == "start") || action != "start" && !v.CanManage || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
+		if v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
 			continue
 		}
 		label := v.Name

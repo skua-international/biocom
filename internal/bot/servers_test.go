@@ -11,7 +11,7 @@ import (
 func TestServerQuestions(t *testing.T) {
 	var all []elephant.Server
 	json.Unmarshal([]byte(`[{"name":"medieval","canManage":true},{"name":"otherworld","canManage":true,"running":true,"players":{"online":3,"max":20}},{"name":"teamspeak","canManage":true,"running":true},
-		{"name":"open","canStart":true},{"name":"open-on","canStart":true,"running":true}]`), &all)
+		{"name":"open","canOperate":true},{"name":"open-on","canOperate":true,"running":true}]`), &all)
 	for _, c := range []struct {
 		action, name, want string
 		ok                 bool
@@ -19,7 +19,7 @@ func TestServerQuestions(t *testing.T) {
 		{"stop", "otherworld", "STOP `otherworld`? PEOPLE ONLINE: 3.", true},
 		{"restart", "teamspeak", "RESTART `teamspeak`? PEOPLE ONLINE: UNKNOWN.", true},
 		{"stop", "medieval", "STOPPED ALREADY", false},
-		{"stop", "open-on", "NO SERVER `open-on` THAT YOU MANAGE", false}, // everyone may start it, not stop it
+		{"stop", "open-on", "STOP `open-on`?", true},
 		{"stop", "`@everyone" + strings.Repeat("x", 3000), "NO SERVER `@everyone", false},
 	} {
 		got, ok := confirmServer(all, c.action, c.name)
@@ -39,7 +39,7 @@ func TestServerQuestions(t *testing.T) {
 	if got := strings.Join(names("stop", "OTHER"), ","); got != "otherworld (3 online)" {
 		t.Error(got)
 	}
-	if got := strings.Join(names("restart", ""), ","); got != "otherworld (3 online),teamspeak" {
+	if got := strings.Join(names("restart", ""), ","); got != "otherworld (3 online),teamspeak,open-on" {
 		t.Error(got)
 	}
 }
