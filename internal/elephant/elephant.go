@@ -30,6 +30,7 @@ type Server struct {
 	Name      string
 	Running   bool
 	CanManage bool
+	CanStart  bool                       // true for more people than CanManage: a server can be open for everyone to start
 	Players   *struct{ Online, Max int } // nil if it is not known
 }
 
@@ -38,13 +39,13 @@ type Refused struct{ Reason string }
 
 func (r *Refused) Error() string { return r.Reason }
 
-// Servers lists those that this person may start and stop.
+// Servers lists those that this person may do something with.
 func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
 	var out struct{ Stacks []Server }
 	if err := c.call(ctx, user, http.MethodGet, "/api/stacks", nil, &out); err != nil {
 		return nil, err
 	}
-	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage })
+	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanStart })
 	slices.SortFunc(mine, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
 	return mine, nil
 }

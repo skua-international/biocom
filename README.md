@@ -37,7 +37,7 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `/upload_preset` | Upload a preset. From Server Admin it also becomes a mod list in magpie | Zeus |
 | `/containers` | List servers and services | Server Admin |
 | `/logs` | Read a log, optionally filtered | Server Admin |
-| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website |
+| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website. Starting: everyone, if the website allows it for that server |
 | `/is_the_box_up` | Is the box up? | None |
 
 ## Building

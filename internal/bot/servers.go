@@ -25,7 +25,7 @@ func serverCommand() *discordgo.ApplicationCommand {
 	}
 	return &discordgo.ApplicationCommand{
 		Name:        "server",
-		Description: "Start, stop or restart a game server you manage",
+		Description: "Start, stop or restart a game server",
 		Options: []*discordgo.ApplicationCommandOption{
 			sub("start", "Start a game server"),
 			sub("stop", "Stop a game server"),
@@ -68,7 +68,7 @@ func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discord
 // confirmServer is the question before stopping or restarting; ok is false if there is nothing to ask.
 func confirmServer(servers []elephant.Server, action, name string) (content string, ok bool) {
 	for _, v := range servers {
-		if v.Name != name {
+		if v.Name != name || !v.CanManage {
 			continue
 		}
 		if !v.Running {
@@ -137,7 +137,7 @@ func clip(name string) string {
 func serverChoices(servers []elephant.Server, action, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	out := []*discordgo.ApplicationCommandOptionChoice{}
 	for _, v := range servers {
-		if v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
+		if v.Running == (action == "start") || action != "start" && !v.CanManage || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
 			continue
 		}
 		label := v.Name
