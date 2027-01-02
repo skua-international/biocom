@@ -43,16 +43,16 @@ func TestClient(t *testing.T) {
 	c := &Client{s.URL, file}
 
 	l, err := c.Servers(t.Context(), "1")
-	if err != nil || len(l) != 3 || l[2].Name != "ops" || !l[2].Arma || !l[2].Running || l[0].Arma || l[0].Name != "a" || l[0].Players != nil || l[1].Players.Online != 2 {
+	if err != nil || len(l) != 3 || l[2].Name != "ops" || !l[2].Arma || !l[2].Running || l[0].Arma || l[0].Name != "a" || l[2].Game != "Arma" || l[0].Players != nil || l[1].Players.Online != 2 {
 		t.Fatal(l, err)
 	}
-	if r, err := c.Do(t.Context(), "1", "start", "a/b", "77"); err != nil || r != nil || got != `POST /api/stacks/a%2Fb/ask {"action":"start","place":"77"}` {
+	if r, _, err := c.Do(t.Context(), "1", "start", "a/b", "77"); err != nil || r != nil || got != `POST /api/stacks/a%2Fb/ask {"action":"start","place":"77"}` {
 		t.Error(r, err, got)
 	}
-	if r, err := c.Do(t.Context(), "1", "start", "ask", "77"); err != nil || r == nil || r.ID != 7 || r.AskerID != "20" {
+	if r, _, err := c.Do(t.Context(), "1", "start", "ask", "77"); err != nil || r == nil || r.ID != 7 || r.AskerID != "20" {
 		t.Error(r, err)
 	}
-	if _, err := c.Do(t.Context(), "1", "start", "odd", "77"); err == nil {
+	if _, _, err := c.Do(t.Context(), "1", "start", "odd", "77"); err == nil {
 		t.Error("an answer that says nothing was taken for a yes")
 	}
 	r, late, err := c.Decide(t.Context(), "1", "7", false, "no")
@@ -60,11 +60,11 @@ func TestClient(t *testing.T) {
 		t.Error(r, late, err, got)
 	}
 	var no *Refused
-	if _, err := c.Do(t.Context(), "9", "stop", "a", ""); !errors.As(err, &no) || no.Reason != "you do not manage this stack" {
+	if _, _, err := c.Do(t.Context(), "9", "stop", "a", ""); !errors.As(err, &no) || no.Reason != "you do not manage this stack" {
 		t.Error(err)
 	}
 	os.WriteFile(file, []byte("wrong"), 0o600)
-	if _, err := c.Do(t.Context(), "1", "stop", "a", ""); err == nil || errors.As(err, &no) {
+	if _, _, err := c.Do(t.Context(), "1", "stop", "a", ""); err == nil || errors.As(err, &no) {
 		t.Error("the bot's own trouble must not be blamed on the person:", err)
 	}
 }

@@ -30,6 +30,10 @@ func TestRequestTexts(t *testing.T) {
 	if got := requestAnswer(r); got != "DENIED BY boss. REASON: `no' @everyone [x](http://x)`" {
 		t.Error(got)
 	}
+	r.Game = "Arma"
+	if got := requestText(r); got != "BIOCOM: <@20> ASKS TO START ARMA SERVER `otherworld`." {
+		t.Error(got)
+	}
 	r.State = "expired"
 	if got := requestAnswer(r); got != "NOBODY ANSWERED IN TIME." {
 		t.Error(got)
@@ -147,7 +151,7 @@ func TestRequestRoundTrip(t *testing.T) {
 
 	// Someone who needs no approval: the admins see it, without a ping, and both messages say when it is done.
 	followEvery = time.Millisecond
-	b.ctx, answer, chat = t.Context(), `{"done":true}`, nil
+	b.ctx, answer, chat = t.Context(), `{"done":true,"game":"Minecraft"}`, nil
 	if got := b.runServer(t.Context(), s, in("10", `{"custom_id":"x","component_type":2}`, 3), "stop", "otherworld"); !strings.Contains(got, "IS SHUTTING DOWN") {
 		t.Fatal(got)
 	}
@@ -161,9 +165,9 @@ func TestRequestRoundTrip(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	has("noted in the channel", chat, "POST /channels/88/messages", "10\\u003e STOPPED `otherworld`.", `"parse":[]`)
+	has("noted in the channel", chat, "POST /channels/88/messages", "10\\u003e STOPPED MINECRAFT SERVER `otherworld`.", `"parse":[]`)
 	has("reply changed", chat, "PATCH /webhooks/2/t/messages/@original", "`otherworld` IS OFF.")
-	has("note changed", chat, "PATCH /channels/88/messages/555", "STOPPED `otherworld`. `otherworld` IS OFF.")
+	has("note changed", chat, "PATCH /channels/88/messages/555", "STOPPED MINECRAFT SERVER `otherworld`. `otherworld` IS OFF.")
 	if len(chat) != 3 || strings.Contains(strings.Join(chat, ""), `"roles":["`) || polled.Load() < 2 {
 		t.Error(polled.Load(), strings.Join(chat, "\n"))
 	}
