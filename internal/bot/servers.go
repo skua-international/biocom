@@ -30,7 +30,8 @@ func serverCommand() *discordgo.ApplicationCommand {
 		Options: []*discordgo.ApplicationCommandOption{
 			sub("start", "Start a game server"),
 			sub("stop", "Stop a game server"),
-			sub("restart", "Restart a game server"),
+			sub("restart", "Restart a game server. Arma also gets the newest mods"),
+			sub("update", "Get the newest mods for an Arma server"),
 		},
 	}
 }
@@ -54,6 +55,10 @@ func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discord
 		return
 	}
 	if onlyAsks(servers, name) { // an admin decides, so there is nothing to confirm
+		followupEphemeral(s, i, b.runServer(ctx, s, i, action, name))
+		return
+	}
+	if action == "update" && !slices.ContainsFunc(servers, func(v elephant.Server) bool { return v.Name == name && v.Running }) { // throws nobody out
 		followupEphemeral(s, i, b.runServer(ctx, s, i, action, name))
 		return
 	}
@@ -121,14 +126,24 @@ func (b *Bot) runServer(ctx context.Context, s *discordgo.Session, i *discordgo.
 		return b.askAdmins(ctx, s, asked)
 	}
 	b.logger.Info("Server command", "action", action, "server", name, "user", user.Username)
+	// While a server is off, magpie only says that it began to download.
+	off := false
+	if action == "update" {
+		state, err := b.elephant.Progress(ctx, name)
+		off = err == nil && (state == "updating" || state == "stopped")
+	}
 	doing := fmt.Sprintf("BIOCOM: `%s` %s", clip(name), map[string]string{
+		"update":  map[bool]string{true: "IS GETTING THE NEWEST MODS. IT STAYS OFF.", false: "IS GETTING THE NEWEST MODS. THEN IT RESTARTS."}[off],
 		"start":   "IS STARTING. IT CAN TAKE A FEW MINUTES.",
 		"stop":    "IS SHUTTING DOWN. IT SAVES FIRST.",
 		"restart": "IS RESTARTING. IT SAVES FIRST.",
 	}[action])
 	// The admins see it too. Nobody has to do anything about it, so nobody is pinged.
-	note := fmt.Sprintf("BIOCOM: <@%s> %s `%s`.", user.ID, map[string]string{"start": "STARTED", "stop": "STOPPED", "restart": "RESTARTED"}[action], clip(name))
+	note := fmt.Sprintf("BIOCOM: <@%s> %s `%s`.", user.ID, map[string]string{"start": "STARTED", "stop": "STOPPED", "restart": "RESTARTED", "update": "UPDATED"}[action], clip(name))
 	id := b.post(s, b.cfg.RequestChannel, note, nil)
+	if off {
+		return doing
+	}
 	go b.follow(action, name, func(end string) {
 		followupEphemeral(s, i, "BIOCOM: "+end)
 		b.change(s, b.cfg.RequestChannel, id, note+" "+end)
@@ -158,7 +173,7 @@ func clip(name string) string {
 func serverChoices(servers []elephant.Server, action, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	out := []*discordgo.ApplicationCommandOptionChoice{}
 	for _, v := range servers {
-		if v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
+		if action == "update" && !v.Arma || action != "update" && v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
 			continue
 		}
 		label := v.Name

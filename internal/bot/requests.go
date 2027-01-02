@@ -155,7 +155,7 @@ func (b *Bot) decideRequest(ctx context.Context, s *discordgo.Session, i *discor
 	}
 	b.logger.Info("Request answered", "id", id, "state", r.State, "user", i.Member.User.Username)
 	told, id := b.tellAsker(s, r)
-	if r.State == "approved" {
+	if r.State == "approved" && r.Action != "update" {
 		go b.follow(r.Action, r.Server, func(end string) {
 			b.change(s, b.cfg.RequestChannel, r.Message, content+" "+end)
 			b.change(s, r.Place, id, told+" "+end)

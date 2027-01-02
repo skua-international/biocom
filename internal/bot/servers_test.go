@@ -39,6 +39,14 @@ func TestServerQuestions(t *testing.T) {
 	if got := strings.Join(names("stop", "OTHER"), ","); got != "otherworld (3 online)" {
 		t.Error(got)
 	}
+	if got := names("update", ""); got != nil {
+		t.Error(got)
+	}
+	all = append(all, elephant.Server{Name: "ops", Arma: true}, elephant.Server{Name: "training", Arma: true, Running: true})
+	if got := strings.Join(names("update", ""), ","); got != "ops,training" {
+		t.Error(got)
+	}
+	all = all[:len(all)-2]
 	if got := strings.Join(names("restart", ""), ","); got != "otherworld (3 online),teamspeak,open-on" {
 		t.Error(got)
 	}
