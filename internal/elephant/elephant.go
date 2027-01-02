@@ -32,6 +32,7 @@ type Server struct {
 	CanManage  bool
 	CanOperate bool                       // start, stop and restart. More people can have that than CanManage
 	CanAsk     bool                       // an admin, for the same
+	Arma       bool                       `json:"-"` // run by magpie, and can be updated
 	Players    *struct{ Online, Max int } // nil if it is not known
 }
 
@@ -42,9 +43,19 @@ func (r *Refused) Error() string { return r.Reason }
 
 // Servers lists those that this person may start and stop, or ask for.
 func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
-	var out struct{ Stacks []Server }
+	var out struct {
+		Stacks []Server
+		Arma   []struct {
+			Server
+			State string // as magpie calls it
+		}
+	}
 	if err := c.call(ctx, user, http.MethodGet, "/api/stacks", nil, &out); err != nil {
 		return nil, err
+	}
+	for _, a := range out.Arma {
+		a.Server.Arma, a.Server.Running = true, a.State != "Stopped"
+		out.Stacks = append(out.Stacks, a.Server)
 	}
 	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanOperate && !s.CanAsk })
 	slices.SortFunc(mine, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
@@ -61,7 +72,7 @@ type Request struct {
 	Decider, Reason string
 }
 
-// Do is "start", "stop" or "restart". Someone who may only ask for it gets a request, for an admin to answer.
+// Do is "start", "stop", "restart" or, for Arma, "update". Someone who may only ask for it gets a request, for an admin to answer.
 func (c *Client) Do(ctx context.Context, user, action, server, place string) (*Request, error) {
 	var out struct {
 		Done    bool
@@ -72,6 +83,13 @@ func (c *Client) Do(ctx context.Context, user, action, server, place string) (*R
 		err = errors.New("elephant did not say what it did")
 	}
 	return out.Request, err
+}
+
+// Progress is how far a server is: stopped, stopping, updating, starting, running or failing.
+func (c *Client) Progress(ctx context.Context, server string) (string, error) {
+	var out struct{ State string }
+	err := c.call(ctx, "", http.MethodGet, "/api/progress/"+url.PathEscape(server), nil, &out)
+	return out.State, err
 }
 
 // Posted notes which message has the buttons.

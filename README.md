@@ -39,7 +39,7 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `/upload_preset` | Upload a preset. From Server Admin it also becomes a mod list in magpie | Zeus |
 | `/containers` | List servers and services | Server Admin |
 | `/logs` | Read a log, optionally filtered | Server Admin |
-| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website, and the groups chosen there for that server. Others chosen there may ask, and an admin approves or denies in the request channel |
+| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website, and the groups chosen there for that server. Others chosen there may ask, and an admin approves or denies in the request channel. Arma servers work the same way, and `/server update` gets their newest mods. Every start, stop and restart is noted there too, and the messages are updated when it is done |
 | `/is_the_box_up` | Is the box up? | None |
 
 ## Building

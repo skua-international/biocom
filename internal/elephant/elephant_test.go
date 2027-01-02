@@ -26,7 +26,7 @@ func TestClient(t *testing.T) {
 			w.WriteHeader(403)
 			fmt.Fprint(w, `{"error":"you do not manage this stack"}`)
 		case r.Method == "GET":
-			fmt.Fprint(w, `{"stacks":[{"name":"b","running":true,"canManage":true,"players":{"online":2,"max":20}},{"name":"x","canManage":false},{"name":"a","canManage":true}]}`)
+			fmt.Fprint(w, `{"stacks":[{"name":"b","running":true,"canManage":true,"players":{"online":2,"max":20}},{"name":"x","canManage":false},{"name":"a","canManage":true}],"arma":[{"name":"ops","state":"Pending","canOperate":true},{"name":"zz","state":"Stopped"}]}`)
 		case r.URL.Path == "/api/stacks/ask/ask":
 			fmt.Fprint(w, `{"done":false,"request":{"id":7,"askerId":"20","state":"open"}}`)
 		case r.URL.Path == "/api/stacks/odd/ask":
@@ -43,7 +43,7 @@ func TestClient(t *testing.T) {
 	c := &Client{s.URL, file}
 
 	l, err := c.Servers(t.Context(), "1")
-	if err != nil || len(l) != 2 || l[0].Name != "a" || l[0].Players != nil || l[1].Players.Online != 2 {
+	if err != nil || len(l) != 3 || l[2].Name != "ops" || !l[2].Arma || !l[2].Running || l[0].Arma || l[0].Name != "a" || l[0].Players != nil || l[1].Players.Online != 2 {
 		t.Fatal(l, err)
 	}
 	if r, err := c.Do(t.Context(), "1", "start", "a/b", "77"); err != nil || r != nil || got != `POST /api/stacks/a%2Fb/ask {"action":"start","place":"77"}` {

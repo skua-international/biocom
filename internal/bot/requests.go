@@ -154,7 +154,13 @@ func (b *Bot) decideRequest(ctx context.Context, s *discordgo.Session, i *discor
 		return
 	}
 	b.logger.Info("Request answered", "id", id, "state", r.State, "user", i.Member.User.Username)
-	b.tellAsker(ctx, s, r)
+	told, id := b.tellAsker(s, r)
+	if r.State == "approved" && r.Action != "update" {
+		go b.follow(r.Action, r.Server, func(end string) {
+			b.change(s, b.cfg.RequestChannel, r.Message, content+" "+end)
+			b.change(s, r.Place, id, told+" "+end)
+		})
+	}
 }
 
 // onlyTo answers the person who pressed. followupEphemeral would replace the request, which everyone can see.
@@ -164,17 +170,10 @@ func (b *Bot) onlyTo(s *discordgo.Session, i *discordgo.InteractionCreate, conte
 	}
 }
 
-func (b *Bot) tellAsker(ctx context.Context, s *discordgo.Session, r *elephant.Request) {
-	if r.Place == "" {
-		return
-	}
-	content := fmt.Sprintf("BIOCOM: <@%s> YOUR REQUEST TO %s `%s`: %s", r.AskerID, strings.ToUpper(r.Action), clip(r.Server), requestAnswer(r))
-	if r.State == "approved" && r.Action != "stop" {
-		content += " IT CAN TAKE A FEW MINUTES."
-	}
-	if _, err := s.ChannelMessageSendComplex(r.Place, &discordgo.MessageSend{Content: content, AllowedMentions: pingOnly(nil, []string{r.AskerID})}, discordgo.WithContext(ctx)); err != nil {
-		b.logger.Warn("Failed to tell someone about their request", "id", r.ID, "error", err)
-	}
+// tellAsker gives the message it sent, to change it later.
+func (b *Bot) tellAsker(s *discordgo.Session, r *elephant.Request) (content, id string) {
+	content = fmt.Sprintf("BIOCOM: <@%s> YOUR REQUEST TO %s `%s`: %s", r.AskerID, strings.ToUpper(r.Action), clip(r.Server), requestAnswer(r))
+	return content, b.post(s, r.Place, content, []string{r.AskerID})
 }
 
 // watchRequests takes the buttons off requests nobody answered.
@@ -199,7 +198,7 @@ func (b *Bot) watchRequests(s *discordgo.Session) {
 					b.logger.Warn("Failed to close a request", "id", r.ID, "error", err)
 				}
 			}
-			b.tellAsker(ctx, s, r)
+			b.tellAsker(s, r)
 		}
 		cancel()
 	}

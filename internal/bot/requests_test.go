@@ -11,7 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/skua/biocom/internal/config"
@@ -64,6 +67,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 func TestRequestRoundTrip(t *testing.T) {
 	answer := `{"done":false,"request":{"id":7,"server":"otherworld","action":"start","askerId":"20","place":"77","state":"open"}}`
 	var site []string
+	var polled atomic.Int32
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		site = append(site, r.Header.Get("X-Chat-User")+" "+r.URL.Path+" "+string(b))
@@ -73,6 +77,8 @@ func TestRequestRoundTrip(t *testing.T) {
 			io.WriteString(w, `{"error":"only a server admin can decide"}`)
 		case strings.HasSuffix(r.URL.Path, "/decide"):
 			io.WriteString(w, `{"late":false,"request":{"id":7,"server":"otherworld","action":"start","askerId":"20","place":"77","state":"denied","decider":"boss","reason":"late"}}`)
+		case strings.HasPrefix(r.URL.Path, "/api/progress/"):
+			io.WriteString(w, `{"state":"`+[]string{"stopping", "stopped"}[min(polled.Add(1)-1, 1)]+`"}`)
 		default:
 			io.WriteString(w, answer)
 		}
@@ -82,11 +88,14 @@ func TestRequestRoundTrip(t *testing.T) {
 	os.WriteFile(token, []byte("x"), 0o600)
 
 	var chat []string
+	var mu sync.Mutex
 	s, _ := discordgo.New("Bot x")
 	s.Client = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		_, path, _ := strings.Cut(r.URL.Path, "/v"+discordgo.APIVersion)
+		mu.Lock()
 		chat = append(chat, r.Method+" "+path+" "+string(b))
+		mu.Unlock()
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"id":"555"}`)), Request: r}, nil
 	})}
 	b := &Bot{logger: slog.New(slog.DiscardHandler), cfg: &config.Config{GuildID: "1", RequestChannel: "88", RequestRole: "99"}, elephant: &elephant.Client{URL: web.URL, TokenFile: token}}
@@ -135,4 +144,39 @@ func TestRequestRoundTrip(t *testing.T) {
 	has("sent on", site, "10 /api/requests/7/decide", `"approve":false`, `"reason":"late"`)
 	has("closed", chat, "PATCH", "DENIED BY boss. REASON: `late`", `"components":[]`)
 	has("told", chat, "POST /channels/77/messages", "YOUR REQUEST TO START `otherworld`: DENIED", `"users":["20"]`)
+
+	// Someone who needs no approval: the admins see it, without a ping, and both messages say when it is done.
+	followEvery = time.Millisecond
+	b.ctx, answer, chat = t.Context(), `{"done":true}`, nil
+	if got := b.runServer(t.Context(), s, in("10", `{"custom_id":"x","component_type":2}`, 3), "stop", "otherworld"); !strings.Contains(got, "IS SHUTTING DOWN") {
+		t.Fatal(got)
+	}
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		n := len(chat)
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	has("noted in the channel", chat, "POST /channels/88/messages", "10\\u003e STOPPED `otherworld`.", `"parse":[]`)
+	has("reply changed", chat, "PATCH /webhooks/2/t/messages/@original", "`otherworld` IS OFF.")
+	has("note changed", chat, "PATCH /channels/88/messages/555", "STOPPED `otherworld`. `otherworld` IS OFF.")
+	if len(chat) != 3 || strings.Contains(strings.Join(chat, ""), `"roles":["`) || polled.Load() < 2 {
+		t.Error(polled.Load(), strings.Join(chat, "\n"))
+	}
+}
+
+func TestOutcome(t *testing.T) {
+	for _, c := range [][3]string{
+		{"start", "starting", ""}, {"start", "running", "IS UP"}, {"start", "failing", "DOES NOT START"}, {"start", "stopping", "STOPPED AGAIN"},
+		{"restart", "starting", ""}, {"restart", "running", "IS UP"},
+		{"stop", "stopping", ""}, {"stop", "stopped", "IS OFF"}, {"stop", "starting", "STARTED AGAIN"}, {"stop", "failing", "STARTED AGAIN"},
+	} {
+		if got, ok := outcome(c[0], "x", c[1]); ok != (c[2] != "") || !strings.Contains(got, c[2]) {
+			t.Error(c, got, ok)
+		}
+	}
 }
