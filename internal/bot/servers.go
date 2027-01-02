@@ -118,7 +118,7 @@ func (b *Bot) handleServerButton(ctx context.Context, s *discordgo.Session, i *d
 
 func (b *Bot) runServer(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, action, name string) string {
 	user := i.Member.User
-	asked, err := b.elephant.Do(ctx, user.ID, action, name, i.ChannelID)
+	asked, game, err := b.elephant.Do(ctx, user.ID, action, name, i.ChannelID)
 	if err != nil {
 		return b.serverFailure(action, name, err)
 	}
@@ -139,7 +139,7 @@ func (b *Bot) runServer(ctx context.Context, s *discordgo.Session, i *discordgo.
 		"restart": "IS RESTARTING. IT SAVES FIRST.",
 	}[action])
 	// The admins see it too. Nobody has to do anything about it, so nobody is pinged.
-	note := fmt.Sprintf("BIOCOM: <@%s> %s `%s`.", user.ID, map[string]string{"start": "STARTED", "stop": "STOPPED", "restart": "RESTARTED", "update": "UPDATED"}[action], clip(name))
+	note := fmt.Sprintf("BIOCOM: <@%s> %s %s.", user.ID, map[string]string{"start": "STARTED", "stop": "STOPPED", "restart": "RESTARTED", "update": "UPDATED"}[action], named(game, name))
 	id := b.post(s, b.cfg.RequestChannel, note, nil)
 	if off {
 		return doing
@@ -160,6 +160,14 @@ func (b *Bot) serverFailure(action, name string, err error) string {
 	return MsgElephantFailure
 }
 
+// named is a server with the game it is for, when there are several kinds.
+func named(game, name string) string {
+	if game == "" {
+		return "`" + clip(name) + "`"
+	}
+	return strings.ToUpper(game) + " SERVER `" + clip(name) + "`"
+}
+
 // clip keeps what people type from breaking out of the code marks or filling the message.
 func clip(name string) string {
 	name = strings.ReplaceAll(name, "`", "")
@@ -173,12 +181,15 @@ func clip(name string) string {
 func serverChoices(servers []elephant.Server, action, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	out := []*discordgo.ApplicationCommandOptionChoice{}
 	for _, v := range servers {
-		if action == "update" && !v.Arma || action != "update" && v.Running == (action == "start") || !strings.Contains(v.Name, strings.ToLower(typed)) || len(out) == 25 {
+		if action == "update" && !v.Arma || action != "update" && v.Running == (action == "start") || !strings.Contains(strings.ToLower(v.Game+": "+v.Name), strings.ToLower(typed)) || len(out) == 25 {
 			continue
 		}
 		label := v.Name
+		if v.Game != "" {
+			label = v.Game + ": " + label
+		}
 		if v.Players != nil {
-			label = fmt.Sprintf("%s (%d online)", v.Name, v.Players.Online)
+			label += fmt.Sprintf(" (%d online)", v.Players.Online)
 		}
 		out = append(out, &discordgo.ApplicationCommandOptionChoice{Name: label, Value: v.Name})
 	}

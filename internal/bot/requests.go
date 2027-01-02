@@ -60,7 +60,7 @@ func (b *Bot) askAdmins(ctx context.Context, s *discordgo.Session, r *elephant.R
 }
 
 func requestText(r *elephant.Request) string {
-	return fmt.Sprintf("BIOCOM: <@%s> ASKS TO %s `%s`.", r.AskerID, strings.ToUpper(r.Action), clip(r.Server))
+	return fmt.Sprintf("BIOCOM: <@%s> ASKS TO %s %s.", r.AskerID, strings.ToUpper(r.Action), named(r.Game, r.Server))
 }
 
 // requestAnswer is the line about how a request ended.

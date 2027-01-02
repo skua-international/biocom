@@ -42,8 +42,11 @@ func TestServerQuestions(t *testing.T) {
 	if got := names("update", ""); got != nil {
 		t.Error(got)
 	}
-	all = append(all, elephant.Server{Name: "ops", Arma: true}, elephant.Server{Name: "training", Arma: true, Running: true})
-	if got := strings.Join(names("update", ""), ","); got != "ops,training" {
+	all = append(all, elephant.Server{Name: "ops", Arma: true, Game: "Arma"}, elephant.Server{Name: "training", Arma: true, Running: true, Game: "Arma"})
+	if got := strings.Join(names("update", ""), ","); got != "Arma: ops,Arma: training" {
+		t.Error(got)
+	}
+	if got := strings.Join(names("start", "arma"), ","); got != "Arma: ops" {
 		t.Error(got)
 	}
 	all = all[:len(all)-2]

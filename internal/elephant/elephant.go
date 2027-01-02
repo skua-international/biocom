@@ -6,6 +6,7 @@ package elephant
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ type Client struct {
 // Server is a game server, as far as the bot cares.
 type Server struct {
 	Name       string
+	Game       string // Minecraft, Arma, TeamSpeak, or "" if the website does not say
 	Running    bool
 	CanManage  bool
 	CanOperate bool                       // start, stop and restart. More people can have that than CanManage
@@ -54,11 +56,11 @@ func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
 		return nil, err
 	}
 	for _, a := range out.Arma {
-		a.Server.Arma, a.Server.Running = true, a.State != "Stopped"
+		a.Server.Arma, a.Server.Game, a.Server.Running = true, "Arma", a.State != "Stopped"
 		out.Stacks = append(out.Stacks, a.Server)
 	}
 	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanOperate && !s.CanAsk })
-	slices.SortFunc(mine, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(mine, func(a, b Server) int { return cmp.Or(strings.Compare(a.Game, b.Game), strings.Compare(a.Name, b.Name)) })
 	return mine, nil
 }
 
@@ -66,6 +68,7 @@ func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
 type Request struct {
 	ID              int64
 	Server, Action  string
+	Game            string
 	AskerID         string
 	Place, Message  string // the channel where it was asked, and the bot's message with the buttons
 	State           string // open, approved, denied or expired
@@ -73,16 +76,18 @@ type Request struct {
 }
 
 // Do is "start", "stop", "restart" or, for Arma, "update". Someone who may only ask for it gets a request, for an admin to answer.
-func (c *Client) Do(ctx context.Context, user, action, server, place string) (*Request, error) {
+// game is what kind of server it is.
+func (c *Client) Do(ctx context.Context, user, action, server, place string) (asked *Request, game string, err error) {
 	var out struct {
 		Done    bool
+		Game    string
 		Request *Request
 	}
-	err := c.call(ctx, user, http.MethodPost, "/api/stacks/"+url.PathEscape(server)+"/ask", map[string]string{"action": action, "place": place}, &out)
+	err = c.call(ctx, user, http.MethodPost, "/api/stacks/"+url.PathEscape(server)+"/ask", map[string]string{"action": action, "place": place}, &out)
 	if err == nil && !out.Done && out.Request == nil {
 		err = errors.New("elephant did not say what it did")
 	}
-	return out.Request, err
+	return out.Request, out.Game, err
 }
 
 // Progress is how far a server is: stopped, stopping, updating, starting, running or failing.
