@@ -121,11 +121,19 @@ func (b *Bot) runServer(ctx context.Context, s *discordgo.Session, i *discordgo.
 		return b.askAdmins(ctx, s, asked)
 	}
 	b.logger.Info("Server command", "action", action, "server", name, "user", user.Username)
-	return fmt.Sprintf("BIOCOM: `%s` %s", clip(name), map[string]string{
+	doing := fmt.Sprintf("BIOCOM: `%s` %s", clip(name), map[string]string{
 		"start":   "IS STARTING. IT CAN TAKE A FEW MINUTES.",
 		"stop":    "IS SHUTTING DOWN. IT SAVES FIRST.",
-		"restart": "RESTARTS WITHIN A MINUTE. IT SAVES FIRST.",
+		"restart": "IS RESTARTING. IT SAVES FIRST.",
 	}[action])
+	// The admins see it too. Nobody has to do anything about it, so nobody is pinged.
+	note := fmt.Sprintf("BIOCOM: <@%s> %s `%s`.", user.ID, map[string]string{"start": "STARTED", "stop": "STOPPED", "restart": "RESTARTED"}[action], clip(name))
+	id := b.post(s, b.cfg.RequestChannel, note, nil)
+	go b.follow(action, name, func(end string) {
+		followupEphemeral(s, i, "BIOCOM: "+end)
+		b.change(s, b.cfg.RequestChannel, id, note+" "+end)
+	})
+	return doing
 }
 
 func (b *Bot) serverFailure(action, name string, err error) string {

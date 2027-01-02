@@ -74,6 +74,13 @@ func (c *Client) Do(ctx context.Context, user, action, server, place string) (*R
 	return out.Request, err
 }
 
+// Progress is how far a server is: stopped, stopping, starting, running or failing.
+func (c *Client) Progress(ctx context.Context, server string) (string, error) {
+	var out struct{ State string }
+	err := c.call(ctx, "", http.MethodGet, "/api/progress/"+url.PathEscape(server), nil, &out)
+	return out.State, err
+}
+
 // Posted notes which message has the buttons.
 func (c *Client) Posted(ctx context.Context, id int64, message string) error {
 	return c.call(ctx, "", http.MethodPost, fmt.Sprintf("/api/requests/%d/message", id), map[string]string{"message": message}, nil)
