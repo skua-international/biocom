@@ -25,7 +25,7 @@ func serverCommand() *discordgo.ApplicationCommand {
 	}
 	return &discordgo.ApplicationCommand{
 		Name:        "server",
-		Description: "Start, stop or restart a game server you manage",
+		Description: "Start, stop or restart a game server",
 		Options: []*discordgo.ApplicationCommandOption{
 			sub("start", "Start a game server"),
 			sub("stop", "Stop a game server"),
@@ -80,7 +80,7 @@ func confirmServer(servers []elephant.Server, action, name string) (content stri
 		}
 		return fmt.Sprintf("BIOCOM: %s `%s`? %s THEY WILL BE DISCONNECTED.", strings.ToUpper(action), name, on), true
 	}
-	return fmt.Sprintf("BIOCOM: NO SERVER `%s` THAT YOU MANAGE.", clip(name)), false
+	return fmt.Sprintf("BIOCOM: NO SERVER `%s` THAT YOU MAY START OR STOP.", clip(name)), false
 }
 
 // handleServerButton does what was asked, or not. The website checks the person's roles again.

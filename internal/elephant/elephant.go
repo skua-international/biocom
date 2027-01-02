@@ -27,10 +27,11 @@ type Client struct {
 
 // Server is a game server, as far as the bot cares.
 type Server struct {
-	Name      string
-	Running   bool
-	CanManage bool
-	Players   *struct{ Online, Max int } // nil if it is not known
+	Name       string
+	Running    bool
+	CanManage  bool
+	CanOperate bool                       // start, stop and restart. More people can have that than CanManage
+	Players    *struct{ Online, Max int } // nil if it is not known
 }
 
 // Refused is the website's answer when it will not do something, in words meant for the person who asked.
@@ -44,7 +45,7 @@ func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
 	if err := c.call(ctx, user, http.MethodGet, "/api/stacks", nil, &out); err != nil {
 		return nil, err
 	}
-	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage })
+	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanOperate })
 	slices.SortFunc(mine, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
 	return mine, nil
 }
