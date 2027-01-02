@@ -31,6 +31,7 @@ type Server struct {
 	Running    bool
 	CanManage  bool
 	CanOperate bool                       // start, stop and restart. More people can have that than CanManage
+	CanAsk     bool                       // an admin, for the same
 	Players    *struct{ Online, Max int } // nil if it is not known
 }
 
@@ -39,27 +40,63 @@ type Refused struct{ Reason string }
 
 func (r *Refused) Error() string { return r.Reason }
 
-// Servers lists those that this person may start and stop.
+// Servers lists those that this person may start and stop, or ask for.
 func (c *Client) Servers(ctx context.Context, user string) ([]Server, error) {
 	var out struct{ Stacks []Server }
 	if err := c.call(ctx, user, http.MethodGet, "/api/stacks", nil, &out); err != nil {
 		return nil, err
 	}
-	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanOperate })
+	mine := slices.DeleteFunc(out.Stacks, func(s Server) bool { return !s.CanManage && !s.CanOperate && !s.CanAsk })
 	slices.SortFunc(mine, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
 	return mine, nil
 }
 
-// Do is "start", "stop" or "restart".
-func (c *Client) Do(ctx context.Context, user, action, server string) error {
-	path := "/api/stacks/" + url.PathEscape(server)
-	switch action {
-	case "start", "stop":
-		return c.call(ctx, user, http.MethodPost, path+"/running", map[string]bool{"running": action == "start"}, nil)
-	case "restart":
-		return c.call(ctx, user, http.MethodPost, path+"/restart", nil, nil)
+// Request is what someone asked an admin for.
+type Request struct {
+	ID              int64
+	Server, Action  string
+	AskerID         string
+	Place, Message  string // the channel where it was asked, and the bot's message with the buttons
+	State           string // open, approved, denied or expired
+	Decider, Reason string
+}
+
+// Do is "start", "stop" or "restart". Someone who may only ask for it gets a request, for an admin to answer.
+func (c *Client) Do(ctx context.Context, user, action, server, place string) (*Request, error) {
+	var out struct {
+		Done    bool
+		Request *Request
 	}
-	return fmt.Errorf("unknown action %q", action)
+	err := c.call(ctx, user, http.MethodPost, "/api/stacks/"+url.PathEscape(server)+"/ask", map[string]string{"action": action, "place": place}, &out)
+	if err == nil && !out.Done && out.Request == nil {
+		err = errors.New("elephant did not say what it did")
+	}
+	return out.Request, err
+}
+
+// Posted notes which message has the buttons.
+func (c *Client) Posted(ctx context.Context, id int64, message string) error {
+	return c.call(ctx, "", http.MethodPost, fmt.Sprintf("/api/requests/%d/message", id), map[string]string{"message": message}, nil)
+}
+
+// Decide answers a request. late: it was closed already, and the request says how.
+func (c *Client) Decide(ctx context.Context, user, id string, approve bool, reason string) (r *Request, late bool, err error) {
+	var out struct {
+		Request *Request
+		Late    bool
+	}
+	err = c.call(ctx, user, http.MethodPost, "/api/requests/"+url.PathEscape(id)+"/decide", map[string]any{"approve": approve, "reason": reason}, &out)
+	if err == nil && out.Request == nil {
+		err = errors.New("elephant did not say what it did")
+	}
+	return out.Request, out.Late, err
+}
+
+// Expired gives each request that nobody answered once.
+func (c *Client) Expired(ctx context.Context) ([]*Request, error) {
+	var out struct{ Requests []*Request }
+	err := c.call(ctx, "", http.MethodPost, "/api/requests/expired", nil, &out)
+	return out.Requests, err
 }
 
 func (c *Client) call(ctx context.Context, user, method, path string, in, out any) error {

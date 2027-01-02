@@ -27,8 +27,14 @@ func TestClient(t *testing.T) {
 			fmt.Fprint(w, `{"error":"you do not manage this stack"}`)
 		case r.Method == "GET":
 			fmt.Fprint(w, `{"stacks":[{"name":"b","running":true,"canManage":true,"players":{"online":2,"max":20}},{"name":"x","canManage":false},{"name":"a","canManage":true}]}`)
-		default:
+		case r.URL.Path == "/api/stacks/ask/ask":
+			fmt.Fprint(w, `{"done":false,"request":{"id":7,"askerId":"20","state":"open"}}`)
+		case r.URL.Path == "/api/stacks/odd/ask":
 			fmt.Fprint(w, `{}`)
+		case r.URL.Path == "/api/requests/7/decide":
+			fmt.Fprint(w, `{"late":true,"request":{"id":7,"state":"denied","decider":"boss","reason":"no"}}`)
+		default:
+			fmt.Fprint(w, `{"done":true}`)
 		}
 	}))
 	defer s.Close()
@@ -40,24 +46,25 @@ func TestClient(t *testing.T) {
 	if err != nil || len(l) != 2 || l[0].Name != "a" || l[0].Players != nil || l[1].Players.Online != 2 {
 		t.Fatal(l, err)
 	}
-	for action, want := range map[string]string{
-		"start":   `POST /api/stacks/a%2Fb/running {"running":true}`,
-		"stop":    `POST /api/stacks/a%2Fb/running {"running":false}`,
-		"restart": `POST /api/stacks/a%2Fb/restart `,
-	} {
-		if err := c.Do(t.Context(), "1", action, "a/b"); err != nil || got != want {
-			t.Errorf("%s: %q %v", action, got, err)
-		}
+	if r, err := c.Do(t.Context(), "1", "start", "a/b", "77"); err != nil || r != nil || got != `POST /api/stacks/a%2Fb/ask {"action":"start","place":"77"}` {
+		t.Error(r, err, got)
 	}
-	if err := c.Do(t.Context(), "1", "delete", "a"); err == nil {
-		t.Error("unknown action accepted")
+	if r, err := c.Do(t.Context(), "1", "start", "ask", "77"); err != nil || r == nil || r.ID != 7 || r.AskerID != "20" {
+		t.Error(r, err)
+	}
+	if _, err := c.Do(t.Context(), "1", "start", "odd", "77"); err == nil {
+		t.Error("an answer that says nothing was taken for a yes")
+	}
+	r, late, err := c.Decide(t.Context(), "1", "7", false, "no")
+	if err != nil || !late || r.State != "denied" || got != `POST /api/requests/7/decide {"approve":false,"reason":"no"}` {
+		t.Error(r, late, err, got)
 	}
 	var no *Refused
-	if err := c.Do(t.Context(), "9", "stop", "a"); !errors.As(err, &no) || no.Reason != "you do not manage this stack" {
+	if _, err := c.Do(t.Context(), "9", "stop", "a", ""); !errors.As(err, &no) || no.Reason != "you do not manage this stack" {
 		t.Error(err)
 	}
 	os.WriteFile(file, []byte("wrong"), 0o600)
-	if err := c.Do(t.Context(), "1", "stop", "a"); err == nil || errors.As(err, &no) {
+	if _, err := c.Do(t.Context(), "1", "stop", "a", ""); err == nil || errors.As(err, &no) {
 		t.Error("the bot's own trouble must not be blamed on the person:", err)
 	}
 }
