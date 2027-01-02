@@ -10,6 +10,7 @@ import (
 	"github.com/skua/biocom/internal/bot"
 	"github.com/skua/biocom/internal/cluster"
 	"github.com/skua/biocom/internal/config"
+	"github.com/skua/biocom/internal/elephant"
 	"github.com/skua/biocom/internal/magpie"
 )
 
@@ -41,8 +42,13 @@ func main() {
 		arma = &magpie.Client{Identity: os.Getenv("MAGPIE_IDENTITY"), Registry: u, TokenFile: os.Getenv("MAGPIE_TOKEN_FILE")}
 	}
 
+	var servers *elephant.Client
+	if u := os.Getenv("ELEPHANT_URL"); u != "" {
+		servers = &elephant.Client{URL: u, TokenFile: os.Getenv("ELEPHANT_TOKEN_FILE")}
+	}
+
 	// Create and start bot
-	b, err := bot.New(cfg, k8s, arma, logger)
+	b, err := bot.New(cfg, k8s, arma, servers, logger)
 	if err != nil {
 		logger.Error("Failed to create bot", "error", err)
 		os.Exit(1)

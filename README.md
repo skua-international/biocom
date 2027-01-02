@@ -24,6 +24,8 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `MAGPIE_REGISTRY` | Address of magpie's registry service. Without it, uploads are only kept and posted | None |
 | `MAGPIE_IDENTITY` | Address of magpie's identity service | None |
 | `MAGPIE_TOKEN_FILE` | The pod's token for magpie, see "Programs" in magpie's README | None |
+| `ELEPHANT_URL` | Address where elephant's website listens for the bot. Without it, `/server` is unavailable | None |
+| `ELEPHANT_TOKEN_FILE` | The pod's token for the website, with audience `elephant` | None |
 
 ## Commands
 
@@ -35,6 +37,7 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `/upload_preset` | Upload a preset. From Server Admin it also becomes a mod list in magpie | Zeus |
 | `/containers` | List servers and services | Server Admin |
 | `/logs` | Read a log, optionally filtered | Server Admin |
+| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website |
 | `/is_the_box_up` | Is the box up? | None |
 
 ## Building
