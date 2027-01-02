@@ -26,6 +26,8 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `MAGPIE_TOKEN_FILE` | The pod's token for magpie, see "Programs" in magpie's README | None |
 | `ELEPHANT_URL` | Address where elephant's website listens for the bot. Without it, `/server` is unavailable | None |
 | `ELEPHANT_TOKEN_FILE` | The pod's token for the website, with audience `elephant` | None |
+| `REQUEST_CHANNEL` | Channel where requests to start or stop a server go. Without it, nobody can ask | None |
+| `REQUEST_ROLE` | Role pinged about a request | None |
 
 ## Commands
 
@@ -37,7 +39,7 @@ It runs on Kubernetes, and reads the cluster with its pod's own account, which h
 | `/upload_preset` | Upload a preset. From Server Admin it also becomes a mod list in magpie | Zeus |
 | `/containers` | List servers and services | Server Admin |
 | `/logs` | Read a log, optionally filtered | Server Admin |
-| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website, and the groups chosen there for that server |
+| `/server start`, `stop`, `restart` | Start, stop or restart a game server | Whoever manages it on the website, and the groups chosen there for that server. Others chosen there may ask, and an admin approves or denies in the request channel |
 | `/is_the_box_up` | Is the box up? | None |
 
 ## Building

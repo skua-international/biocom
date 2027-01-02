@@ -64,6 +64,9 @@ func (b *Bot) Start(ctx context.Context) error {
 	}
 
 	b.logger.Info("Discord session opened")
+	if b.elephant != nil && b.cfg.RequestChannel != "" {
+		go b.watchRequests(b.session)
+	}
 	return nil
 }
 
@@ -167,6 +170,17 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
 			defer cancel()
 			b.handleServerButton(ctx, s, i)
+		} else if strings.HasPrefix(i.MessageComponentData().CustomID, requestButton) {
+			ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
+			defer cancel()
+			b.handleRequestButton(ctx, s, i)
+		}
+
+	case discordgo.InteractionModalSubmit:
+		if strings.HasPrefix(i.ModalSubmitData().CustomID, requestButton) {
+			ctx, cancel := context.WithTimeout(b.ctx, time.Minute)
+			defer cancel()
+			b.handleRequestForm(ctx, s, i)
 		}
 
 	case discordgo.InteractionApplicationCommandAutocomplete:

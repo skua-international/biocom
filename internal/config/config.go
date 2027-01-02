@@ -32,6 +32,10 @@ type Config struct {
 	MissionsDir  string
 	PresetsDir   string
 
+	// Where requests to start or stop a server go, and the role that is pinged about them.
+	RequestChannel string
+	RequestRole    string
+
 	mu         sync.RWMutex
 	roles      RolesConfig
 	configPath string
@@ -74,7 +78,10 @@ func Load(logger *slog.Logger) (*Config, error) {
 		MissionsDir:  filepath.Join(uploadBase, "missions"),
 		PresetsDir:   filepath.Join(uploadBase, "presets"),
 		configPath:   configPath,
-		logger:       logger,
+
+		RequestChannel: os.Getenv("REQUEST_CHANNEL"),
+		RequestRole:    os.Getenv("REQUEST_ROLE"),
+		logger:         logger,
 	}
 
 	// Ensure upload directories exist

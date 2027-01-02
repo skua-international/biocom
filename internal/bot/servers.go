@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ func serverCommand() *discordgo.ApplicationCommand {
 	}
 	return &discordgo.ApplicationCommand{
 		Name:        "server",
-		Description: "Start, stop or restart a game server",
+		Description: "Start, stop or restart a game server, or ask an admin to",
 		Options: []*discordgo.ApplicationCommandOption{
 			sub("start", "Start a game server"),
 			sub("stop", "Stop a game server"),
@@ -44,12 +45,16 @@ func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discord
 	sub := i.ApplicationCommandData().Options[0]
 	action, name := sub.Name, sub.Options[0].StringValue()
 	if action == "start" {
-		followupEphemeral(s, i, b.runServer(ctx, i.Member.User, action, name))
+		followupEphemeral(s, i, b.runServer(ctx, s, i, action, name))
 		return
 	}
 	servers, err := b.elephant.Servers(ctx, i.Member.User.ID)
 	if err != nil {
 		followupEphemeral(s, i, b.serverFailure(action, name, err))
+		return
+	}
+	if onlyAsks(servers, name) { // an admin decides, so there is nothing to confirm
+		followupEphemeral(s, i, b.runServer(ctx, s, i, action, name))
 		return
 	}
 	content, ok := confirmServer(servers, action, name)
@@ -63,6 +68,10 @@ func (b *Bot) handleServer(ctx context.Context, s *discordgo.Session, i *discord
 	if _, err := s.InteractionResponseEdit(i.Interaction, edit); err != nil {
 		b.logger.Error("Failed to ask for confirmation", "error", err)
 	}
+}
+
+func onlyAsks(servers []elephant.Server, name string) bool {
+	return slices.ContainsFunc(servers, func(v elephant.Server) bool { return v.Name == name && v.CanAsk && !v.CanOperate && !v.CanManage })
 }
 
 // confirmServer is the question before stopping or restarting; ok is false if there is nothing to ask.
@@ -99,13 +108,17 @@ func (b *Bot) handleServerButton(ctx context.Context, s *discordgo.Session, i *d
 		b.logger.Error("Failed to answer a button", "error", err)
 		return
 	}
-	followupEphemeral(s, i, b.runServer(ctx, i.Member.User, action, name))
+	followupEphemeral(s, i, b.runServer(ctx, s, i, action, name))
 }
 
-func (b *Bot) runServer(ctx context.Context, user *discordgo.User, action, name string) string {
-	err := b.elephant.Do(ctx, user.ID, action, name)
+func (b *Bot) runServer(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, action, name string) string {
+	user := i.Member.User
+	asked, err := b.elephant.Do(ctx, user.ID, action, name, i.ChannelID)
 	if err != nil {
 		return b.serverFailure(action, name, err)
+	}
+	if asked != nil {
+		return b.askAdmins(ctx, s, asked)
 	}
 	b.logger.Info("Server command", "action", action, "server", name, "user", user.Username)
 	return fmt.Sprintf("BIOCOM: `%s` %s", clip(name), map[string]string{
